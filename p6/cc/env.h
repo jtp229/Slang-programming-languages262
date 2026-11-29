@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memory>
 #include <string>
 #include <unordered_map>
 
@@ -14,10 +15,10 @@
 /// Envs can be stitched together in a cactus shape.
 class Env {
   /// The mapping from names to expressions
-  std::unordered_map<std::string, Value *> map;
+  std::unordered_map<std::string, std::shared_ptr<Value>> map;
 
   /// The enclosing environment
-  Env *outer = nullptr;
+  std::shared_ptr<Env> outer = nullptr;
 
   /// The default-constructed environment can only be made by calling
   /// makeDefault().
@@ -28,8 +29,8 @@ public:
   ///
   /// @param key  The string name
   /// @param expr The expression that serves as the value
-  void put(std::string key, Value *expr) {
-    map.insert({key, expr});
+  void put(std::string key, std::shared_ptr<Value> expr) {
+    map[key] = std::move(expr);
   }
 
   /// Get the value for a given key. If the key isn't mapped in this scope,
@@ -38,7 +39,7 @@ public:
   /// @param key The key to look up
   ///
   /// @return The value associated with the key
-  std::variant<Value *, Error> get(std::string &key) {
+  std::variant<std::shared_ptr<Value>, Error> get(std::string &key) {
     auto res = map.find(key);
     if (res != map.end())
       return res->second;
@@ -54,27 +55,27 @@ public:
   /// @param expr The new value for the key
   ///
   /// @return true if the key was found and updated, false otherwise
-  bool update(std::string &key, Value *expr) {
+  bool update(std::string &key, std::shared_ptr<Value> expr) {
     if (map.find(key) != map.end()) {
-      map.at(key) = expr;
+      map[key] = std::move(expr);
       return true;
     }
     if (!outer)
       return false;
-    return outer->update(key, expr);
+    return outer->update(key, std::move(expr));
   }
 
   /// Create the default environment
   ///
   /// @return An environment object that is populated with default methods for
   ///         the built-in functions
-  static Env *makeDefault() {
-    auto e = new Env();
+  static std::shared_ptr<Env> makeDefault() {
+    std::shared_ptr<Env> e(new Env());
     makeMathFuncs(e->map);
     makeListFuncs(e->map);
     makeStringFuncs(e->map);
     makeVectorFuncs(e->map);
-    return static_cast<Env *>(e);
+    return e;
   }
 
   /// Create a nested (inner) environment, suitable for a lambda
@@ -82,9 +83,9 @@ public:
   /// @param outer The enclosing environment
   ///
   /// @return A new environment that points to `outer` as its parent
-  static Env *makeInner(Env *outer) {
-    auto e = new Env();
-    e->outer = outer;
-    return static_cast<Env *>(e);
+  static std::shared_ptr<Env> makeInner(std::shared_ptr<Env> outer) {
+    std::shared_ptr<Env> e(new Env());
+    e->outer = std::move(outer);
+    return e;
   }
 };

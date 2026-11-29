@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memory>
 #include <string>
 #include <variant>
 #include <vector>
@@ -73,10 +74,10 @@ struct CharNode : Datum {
 
 /// A Datum holding a pair, where each field is a datum
 struct ConsNode : Datum {
-  Datum *car; // The first value of the pair
-  Datum *cdr; // The second value of the pair
-  /// Construct a Pair with two values
-  ConsNode(Datum *&&a, Datum *&&b)
+  std::shared_ptr<Datum> car; // The first value of the pair
+  std::shared_ptr<Datum> cdr; // The second value of the pair
+  /// Construct a Pair with shared values
+  ConsNode(std::shared_ptr<Datum> a, std::shared_ptr<Datum> b)
       : Datum(CONS_NODE), car(std::move(a)), cdr(std::move(b)) {}
 };
 
@@ -116,45 +117,44 @@ struct SymbolNode : Datum {
 
 /// VecNode is for vector values
 struct VecNode : Datum {
-  std::vector<Datum *> items; // The values
+  std::vector<std::shared_ptr<Datum>> items; // The values
   /// Construct a VecNode from a vector of values
-  VecNode(std::vector<Datum *> &&v)
+  VecNode(std::vector<std::shared_ptr<Datum>> &&v)
       : Datum(VEC_NODE), items(std::move(v)) {}
 };
 
 /// AndNode is for the AND special form
 struct AndNode : AstNode {
-  std::vector<AstNode *> exprs; // The expressions
+  std::vector<std::shared_ptr<AstNode>> exprs; // The expressions
   /// Construct an AndNode from a vector of expressions
-  AndNode(std::vector<AstNode *> &&e)
+  AndNode(std::vector<std::shared_ptr<AstNode>> &&e)
       : AstNode(AND_NODE), exprs(std::move(e)) {}
 };
 
 /// CallNode is the default form
 struct CallNode : AstNode {
-  std::vector<AstNode *> exprs; // The expressions
+  std::vector<std::shared_ptr<AstNode>> exprs; // The expressions
   /// Construct a CallNode from a vector of expressions
-  CallNode(std::vector<AstNode *> &&e)
+  CallNode(std::vector<std::shared_ptr<AstNode>> &&e)
       : AstNode(CALL_NODE), exprs(std::move(e)) {}
 };
 
 /// BeginNode is for the BEGIN special form
 struct BeginNode : AstNode {
-  std::vector<AstNode *> exprs; // The expressions
+  std::vector<std::shared_ptr<AstNode>> exprs; // The expressions
   /// Construct a BeginNode from a vector of expressions
-  BeginNode(std::vector<AstNode *> &&e)
+  BeginNode(std::vector<std::shared_ptr<AstNode>> &&e)
       : AstNode(BEGIN_NODE), exprs(std::move(e)) {}
 };
 
 /// Condition is one of the "arms" of a CondNode
 struct Condition {
-  AstNode *test; // The test expression
-  std::vector<AstNode *>
-      exprs; // The expressions to run if test is true
+  std::shared_ptr<AstNode> test; // The test expression
+  std::vector<std::shared_ptr<AstNode>> exprs; // The expressions to run if test is true
   /// Construct a ConditionNode from a test expression and a vector of
   /// expressions to execute if the test evaluates to true
-  Condition(AstNode *t,
-            std::vector<AstNode *> &&e)
+  Condition(std::shared_ptr<AstNode> t,
+            std::vector<std::shared_ptr<AstNode>> &&e)
       : test(std::move(t)), exprs(std::move(e)) {}
 };
 
@@ -170,100 +170,104 @@ struct CondNode : AstNode {
 struct IdentifierNode : AstNode {
   std::string id; // The name associated with this identifier
   /// Construct an IdentifierNode from its name
-  IdentifierNode(std::string &i) : AstNode(IDENTIFIER_NODE), id(i) {}
+  IdentifierNode(std::string i) : AstNode(IDENTIFIER_NODE), id(std::move(i)) {}
 };
 
 /// DefineVarNode is for the DEFINE_VAR special form
 struct DefineVarNode : AstNode {
-  IdentifierNode *id; // The id whose value is being defined
-  AstNode *expr; // The expression to evaluate to get a value
+  std::shared_ptr<IdentifierNode> id; // The id whose value is being defined
+  // The expression to evaluate to get a value
+  std::shared_ptr<AstNode> expr; // The expression to evaluate to get a value
   /// Construct a DefineVarNode from an identifier and an expression
-  DefineVarNode(IdentifierNode *&&i,
-                AstNode *&&e)
+  DefineVarNode(std::shared_ptr<IdentifierNode> i,
+                std::shared_ptr<AstNode> e)
       : AstNode(DEFINE_VAR_NODE), id(std::move(i)), expr(std::move(e)) {}
 };
 
 /// DefineFuncNode is for the DEFINE_FUNC special form
 struct DefineFuncNode : AstNode {
-  std::vector<IdentifierNode *> ids; // The args to the function
-  std::vector<AstNode *> body;       // The body of the function
+  std::vector<std::shared_ptr<IdentifierNode>> ids; // The args to the function
+  std::vector<std::shared_ptr<AstNode>> body;       // The body of the function
   /// Construct a DefineFuncNode from a vector of ids and a vector of
   /// expressions
-  DefineFuncNode(std::vector<IdentifierNode *> &&i,
-                 std::vector<AstNode *> &&b)
+  DefineFuncNode(std::vector<std::shared_ptr<IdentifierNode>> &&i,
+                 std::vector<std::shared_ptr<AstNode>> &&b)
       : AstNode(DEFINE_FUNC_NODE), ids(std::move(i)), body(std::move(b)) {}
 };
 
 /// IfNode is for the IF special form
 struct IfNode : AstNode {
-  AstNode *cond; // The expression to evaluate to true or false
-  AstNode *if_true;  // The expression to evaluate if true
-  AstNode *if_false; // The expression to evaluate if false
+  std::shared_ptr<AstNode> cond; // The expression to evaluate to true or false
+  std::shared_ptr<AstNode> if_true;  // The expression to evaluate if true
+  std::shared_ptr<AstNode> if_false; // The expression to evaluate if false
   /// Construct an IfNode from three expressions
-  IfNode(AstNode *&&c, AstNode *&&t,
-         AstNode *&&f)
+  IfNode(std::shared_ptr<AstNode> c,
+         std::shared_ptr<AstNode> t,
+         std::shared_ptr<AstNode> f)
       : AstNode(IF_NODE), cond(std::move(c)), if_true(std::move(t)),
         if_false(std::move(f)) {}
 };
 
 /// LambdaDefNode is for the LAMBDA special form
 struct LambdaDefNode : AstNode {
-  std::vector<IdentifierNode *> formals; // The formal arguments
-  std::vector<AstNode *> body; // The body of the function
+  std::vector<std::shared_ptr<IdentifierNode>> formals; // The formal arguments
+  std::vector<std::shared_ptr<AstNode>> body; // The body of the function
   /// Construct a LambdaDefNode from the formals and body
-  LambdaDefNode(std::vector<IdentifierNode *> &&f,
-                std::vector<AstNode *> &&b)
+  LambdaDefNode(std::vector<std::shared_ptr<IdentifierNode>> &&f,
+                std::vector<std::shared_ptr<AstNode>> &&b)
       : AstNode(LAMBDA_DEF_NODE), formals(std::move(f)), body(std::move(b)) {}
 };
 
 /// OrNode is for the OR special form
 struct OrNode : AstNode {
-  std::vector<AstNode *> exprs; // The expressions
+  std::vector<std::shared_ptr<AstNode>> exprs; // The expressions
   /// Construct an OrNode from a vector of expressions
-  OrNode(std::vector<AstNode *> &&e)
+  OrNode(std::vector<std::shared_ptr<AstNode>> &&e)
       : AstNode(OR_NODE), exprs(std::move(e)) {}
 };
 
 /// QuoteNode is for the QUOTE special form
 struct QuoteNode : AstNode {
-  Datum *datum; // The value that is being quoted
+  std::shared_ptr<Datum> datum; // The value that is being quoted
   /// Construct a QuoteNode from a value
-  QuoteNode(Datum *&&d)
+  QuoteNode(std::shared_ptr<Datum> d)
       : AstNode(QUOTE_NODE), datum(std::move(d)) {}
 };
 
 /// SetNode is for the SET special form
 struct SetNode : AstNode {
-  IdentifierNode *id; // The identifier whose value is being set
-  AstNode *
-      expr; // The expression that produces the value to set
+  std::shared_ptr<IdentifierNode> id; // The identifier whose value is being set
+  std::shared_ptr<AstNode> expr; // The expression that produces the value to set
   /// Construct a SetNode from an identifier and an expression
-  SetNode(IdentifierNode *&&i, AstNode *&&e)
+  SetNode(std::shared_ptr<IdentifierNode> i,
+          std::shared_ptr<AstNode> e)
       : AstNode(SET_NODE), id(std::move(i)), expr(std::move(e)) {}
 };
 
 /// TickNode is for the ABBREV special form
 struct TickNode : AstNode {
-  Datum *datum; // The value that is being quoted
+  std::shared_ptr<Datum> datum; // The value that is being quoted
   /// Construct a TickNode from a value
-  TickNode(Datum *&&d)
+  TickNode(std::shared_ptr<Datum> d)
       : AstNode(TICK_NODE), datum(std::move(d)) {}
 };
 
 /// LetDef is for a single binding within a LetNode
 struct LetDef {
-  IdentifierNode *id; // The identifier for this binding
-  AstNode *val;       // The val to associate with the id
+  std::shared_ptr<IdentifierNode> id; // The identifier for this binding
+  std::shared_ptr<AstNode> val;       // The val to associate with the id
   /// Construct a LetDef from an identifier and a value
-  LetDef(IdentifierNode *&&i, AstNode *&&v)
+  LetDef(std::shared_ptr<IdentifierNode> i,
+         std::shared_ptr<AstNode> v)
       : id(std::move(i)), val(std::move(v)) {}
 };
 
 /// LetNode is for the LET special form
 struct LetNode : AstNode {
   std::vector<LetDef> vars;                   // The variable bindings
-  std::vector<AstNode *> body; // The expressions to evaluate
+  std::vector<std::shared_ptr<AstNode>> body; // The expressions to evaluate
   /// Construct a LetNode from a vector of let_defs and a vector of expressions
-  LetNode(std::vector<LetDef> &&v, std::vector<AstNode *> &&b)
+  LetNode(std::vector<LetDef> &&v,
+          std::vector<std::shared_ptr<AstNode>> &&b)
       : AstNode(LET_NODE), vars(std::move(v)), body(std::move(b)) {}
 };

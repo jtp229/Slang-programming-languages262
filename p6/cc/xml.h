@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -47,40 +48,39 @@ const char *TAG_VECTOR = "Vector";
  * information here to help us, and we don't have an XML schema, so we're going
  * to have to do some manual error checking.
  */
-AstNode *xmlToNode(tinyxml2::XMLElement *node) {
+std::shared_ptr<AstNode> xmlToNode(tinyxml2::XMLElement *node) {
   std::string name = node->Name();
   // TODO: This doesn't do much error checking...
   if (name == TAG_IDENTIFIER) {
     auto val = unescape(node->Attribute("val"));
-    return new IdentifierNode(val);
+    return std::make_shared<IdentifierNode>(val);
   }
   if (name == TAG_BOOL) {
     if (node->Attribute("val") == std::string("false"))
-      return new BoolFalseNode();
-    return new BoolTrueNode();
+      return std::make_shared<BoolFalseNode>();
+    return std::make_shared<BoolTrueNode>();
   }
   if (name == TAG_INT) {
-    return new IntNode(std::stoi(node->Attribute("val")));
+    return std::make_shared<IntNode>(std::stoi(node->Attribute("val")));
   }
   if (name == TAG_DBL) {
-    return new DblNode(std::stod(node->Attribute("val")));
+    return std::make_shared<DblNode>(std::stod(node->Attribute("val")));
   }
   if (name == TAG_CHAR) {
-    return new CharNode(unescape(node->Attribute("val"))[0]);
+    return std::make_shared<CharNode>(unescape(node->Attribute("val"))[0]);
   }
   if (name == TAG_STR) {
-    return new StrNode(unescape(node->Attribute("val")));
+    return std::make_shared<StrNode>(unescape(node->Attribute("val")));
   }
   if (name == TAG_SYMBOL) {
     auto val = unescape(node->Attribute("val"));
-    return new SymbolNode(val);
+    return std::make_shared<SymbolNode>(val);
   }
   if (name == TAG_DEFINE_VAR) {
     auto c = node->FirstChildElement();
-    auto id = static_cast<IdentifierNode *>(xmlToNode(c));
+    auto id = std::static_pointer_cast<IdentifierNode>(xmlToNode(c));
     auto expr = xmlToNode(c->NextSiblingElement());
-    return new DefineVarNode(static_cast<IdentifierNode *>(id),
-                             static_cast<AstNode *>(expr));
+    return std::make_shared<DefineVarNode>(id, expr);
   }
   if (name == TAG_IF) {
     auto c = node->FirstChildElement();
@@ -88,86 +88,76 @@ AstNode *xmlToNode(tinyxml2::XMLElement *node) {
     c = c->NextSiblingElement();
     auto ifTrue = xmlToNode(c);
     auto ifFalse = xmlToNode(c->NextSiblingElement());
-    return new IfNode(static_cast<AstNode *>(cond),
-                      static_cast<AstNode *>(ifTrue),
-                      static_cast<AstNode *>(ifFalse));
+    return std::make_shared<IfNode>(cond, ifTrue, ifFalse);
   }
   if (name == TAG_SET) {
     auto c = node->FirstChildElement();
-    auto id = static_cast<IdentifierNode *>(xmlToNode(c));
+    auto id = std::static_pointer_cast<IdentifierNode>(xmlToNode(c));
     auto expr = xmlToNode(c->NextSiblingElement());
-    return new SetNode(static_cast<IdentifierNode *>(id),
-                       static_cast<AstNode *>(expr));
+    return std::make_shared<SetNode>(id, expr);
   }
   if (name == TAG_QUOTE) {
-    auto datum = static_cast<Datum *>(xmlToNode(node->FirstChildElement()));
-    return new QuoteNode(static_cast<Datum *>(datum));
+    auto datum = std::static_pointer_cast<Datum>(xmlToNode(node->FirstChildElement()));
+    return std::make_shared<QuoteNode>(datum);
   }
   if (name == TAG_TICK) {
-    auto datum = static_cast<Datum *>(xmlToNode(node->FirstChildElement()));
-    return new TickNode(static_cast<Datum *>(datum));
+    auto datum = std::static_pointer_cast<Datum>(xmlToNode(node->FirstChildElement()));
+    return std::make_shared<TickNode>(datum);
   }
   if (name == TAG_AND) {
-    std::vector<AstNode *> exprs;
+    std::vector<std::shared_ptr<AstNode>> exprs;
     for (auto c = node->FirstChildElement(); c; c = c->NextSiblingElement()) {
-      auto expr = xmlToNode(c);
-      exprs.push_back(static_cast<AstNode *>(expr));
+      exprs.push_back(xmlToNode(c));
     }
-    return new AndNode(std::move(exprs));
+    return std::make_shared<AndNode>(std::move(exprs));
   }
   if (name == TAG_LAMBDA) {
-    std::vector<IdentifierNode *> formals;
+    std::vector<std::shared_ptr<IdentifierNode>> formals;
     auto f = node->FirstChildElement();
     if (f->Name() != std::string(TAG_FORMALS)) {
       std::terminate();
     }
     for (auto c = f->FirstChildElement(); c; c = c->NextSiblingElement()) {
-      auto ff = static_cast<IdentifierNode *>(xmlToNode(c));
-      formals.push_back(static_cast<IdentifierNode *>(ff));
+      formals.push_back(std::static_pointer_cast<IdentifierNode>(xmlToNode(c)));
     }
     // Now advance past formals to the body (expressions)
-    std::vector<AstNode *> body;
+    std::vector<std::shared_ptr<AstNode>> body;
     auto e = f->NextSiblingElement();
     if (e->Name() != std::string(TAG_EXPRESSIONS)) {
       std::terminate();
     }
     for (auto c = e->FirstChildElement(); c; c = c->NextSiblingElement()) {
-      auto x = xmlToNode(c);
-      body.push_back(static_cast<AstNode *>(x));
+      body.push_back(xmlToNode(c));
     }
-    return new LambdaDefNode(std::move(formals), std::move(body));
+    return std::make_shared<LambdaDefNode>(std::move(formals), std::move(body));
   }
   if (name == TAG_CALL) {
-    std::vector<AstNode *> exprs;
+    std::vector<std::shared_ptr<AstNode>> exprs;
     for (auto c = node->FirstChildElement(); c; c = c->NextSiblingElement()) {
-      auto e = xmlToNode(c);
-      exprs.push_back(static_cast<AstNode *>(e));
+      exprs.push_back(xmlToNode(c));
     }
-    return new CallNode(std::move(exprs));
+    return std::make_shared<CallNode>(std::move(exprs));
   }
   if (name == TAG_OR) {
-    std::vector<AstNode *> exprs;
+    std::vector<std::shared_ptr<AstNode>> exprs;
     for (auto c = node->FirstChildElement(); c; c = c->NextSiblingElement()) {
-      auto expr = xmlToNode(c);
-      exprs.push_back(static_cast<AstNode *>(expr));
+      exprs.push_back(xmlToNode(c));
     }
-    return new OrNode(std::move(exprs));
+    return std::make_shared<OrNode>(std::move(exprs));
   }
   if (name == TAG_BEGIN) {
-    std::vector<AstNode *> exprs;
+    std::vector<std::shared_ptr<AstNode>> exprs;
     for (auto c = node->FirstChildElement(); c; c = c->NextSiblingElement()) {
-      auto expr = xmlToNode(c);
-      exprs.push_back(static_cast<AstNode *>(expr));
+      exprs.push_back(xmlToNode(c));
     }
-    return new BeginNode(std::move(exprs));
+    return std::make_shared<BeginNode>(std::move(exprs));
   }
   if (name == TAG_VECTOR) {
-    std::vector<Datum *> data;
+    std::vector<std::shared_ptr<Datum>> data;
     for (auto c = node->FirstChildElement(); c; c = c->NextSiblingElement()) {
-      auto datum = static_cast<Datum *>(xmlToNode(c));
-      data.push_back(static_cast<Datum *>(datum));
+      data.push_back(std::static_pointer_cast<Datum>(xmlToNode(c)));
     }
-    return new VecNode(std::move(data));
+    return std::make_shared<VecNode>(std::move(data));
   }
   if (name == TAG_COND) {
     std::vector<Condition> conds;
@@ -181,55 +171,50 @@ AstNode *xmlToNode(tinyxml2::XMLElement *node) {
       if (t->Name() != std::string(TAG_TEST)) {
         std::terminate();
       }
-      auto tt = static_cast<AstNode *>(xmlToNode(t->FirstChildElement()));
-      auto test = static_cast<AstNode *>(tt);
+      auto test = xmlToNode(t->FirstChildElement());
 
       // Now advance past Test to the Actions, and put them into an array
-      std::vector<AstNode *> actions;
+      std::vector<std::shared_ptr<AstNode>> actions;
       auto a = t->NextSiblingElement();
       if (a->Name() != std::string(TAG_ACTIONS)) {
         std::terminate();
       }
       for (auto e = a->FirstChildElement(); e; e = e->NextSiblingElement()) {
-        auto x = xmlToNode(e);
-        actions.push_back(static_cast<AstNode *>(x));
+        actions.push_back(xmlToNode(e));
       }
       // Make the Condition
       conds.emplace_back(test, std::move(actions));
     }
-    return new CondNode(std::move(conds));
+    return std::make_shared<CondNode>(std::move(conds));
   }
   if (name == TAG_EMPTY) {
-    return new EmptyConsNode();
+    return std::make_shared<EmptyConsNode>();
   }
   if (name == TAG_CONS) {
     auto c = node->FirstChildElement();
-    auto car = static_cast<Datum *>(xmlToNode(c));
-    auto cdr = static_cast<Datum *>(xmlToNode(c->NextSiblingElement()));
-    return new ConsNode(static_cast<Datum *>(car),
-                        static_cast<Datum *>(cdr));
+    auto car = std::static_pointer_cast<Datum>(xmlToNode(c));
+    auto cdr = std::static_pointer_cast<Datum>(xmlToNode(c->NextSiblingElement()));
+    return std::make_shared<ConsNode>(car, cdr);
   }
   if (name == TAG_DEFINE_FUNC) {
-    std::vector<IdentifierNode *> ids;
+    std::vector<std::shared_ptr<IdentifierNode>> ids;
     auto i = node->FirstChildElement();
     if (i->Name() != std::string(TAG_IDENTIFIERS)) {
       std::terminate();
     }
     for (auto c = i->FirstChildElement(); c; c = c->NextSiblingElement()) {
-      auto ff = static_cast<IdentifierNode *>(xmlToNode(c));
-      ids.push_back(static_cast<IdentifierNode *>(ff));
+      ids.push_back(std::static_pointer_cast<IdentifierNode>(xmlToNode(c)));
     }
     // Now advance past formals to the body (expressions)
-    std::vector<AstNode *> body;
+    std::vector<std::shared_ptr<AstNode>> body;
     auto e = i->NextSiblingElement();
     if (e->Name() != std::string(TAG_EXPRESSIONS)) {
       std::terminate();
     }
     for (auto c = e->FirstChildElement(); c; c = c->NextSiblingElement()) {
-      auto x = xmlToNode(c);
-      body.push_back(static_cast<AstNode *>(x));
+      body.push_back(xmlToNode(c));
     }
-    return new DefineFuncNode(std::move(ids), std::move(body));
+    return std::make_shared<DefineFuncNode>(std::move(ids), std::move(body));
   }
   if (name == TAG_LET) {
     std::vector<LetDef> vars;
@@ -242,21 +227,19 @@ AstNode *xmlToNode(tinyxml2::XMLElement *node) {
         std::terminate();
       }
       auto c = ld->FirstChildElement();
-      auto id = static_cast<IdentifierNode *>(xmlToNode(c));
+      auto id = std::static_pointer_cast<IdentifierNode>(xmlToNode(c));
       auto val = xmlToNode(c->NextSiblingElement());
-      vars.emplace_back(static_cast<IdentifierNode *>(id),
-                        static_cast<AstNode *>(val));
+      vars.emplace_back(id, val);
     }
-    std::vector<AstNode *> body;
+    std::vector<std::shared_ptr<AstNode>> body;
     b = b->NextSiblingElement();
     if (b->Name() != std::string(TAG_ACTIONS)) {
       std::terminate();
     }
     for (auto c = b->FirstChildElement(); c; c = c->NextSiblingElement()) {
-      auto x = xmlToNode(c);
-      body.push_back(static_cast<AstNode *>(x));
+      body.push_back(xmlToNode(c));
     }
-    return new LetNode(std::move(vars), std::move(body));
+    return std::make_shared<LetNode>(std::move(vars), std::move(body));
   }
   // unreachable!
   std::terminate();
@@ -267,15 +250,15 @@ AstNode *xmlToNode(tinyxml2::XMLElement *node) {
 /// @param xml The XML string to parse
 ///
 /// @return A vector of AstNodes reconstituted from the XML
-std::vector<AstNode *> xmlToAst(std::string xml) {
+std::vector<std::shared_ptr<AstNode>> xmlToAst(std::string xml) {
   // Parse the document
   tinyxml2::XMLDocument doc;
   doc.Parse(xml.c_str(), xml.length());
   auto root = doc.RootElement();
   // Each top-level element should become an entry in the forest
-  std::vector<AstNode *> forest;
+  std::vector<std::shared_ptr<AstNode>> forest;
   for (auto *e = root->FirstChildElement(); e; e = e->NextSiblingElement()) {
-    forest.push_back(static_cast<AstNode *>(xmlToNode(e)));
+    forest.push_back(xmlToNode(e));
   }
   return forest;
 }

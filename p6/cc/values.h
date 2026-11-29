@@ -36,6 +36,9 @@ struct Value {
   /// @param type The type of value to construct
   explicit Value(ValueType type) : type(type) {}
 
+  //add a virtual destructor to ensure proper cleanup of derived classes
+  virtual ~Value() = default;
+
   /// Produce a string representation of the value
   virtual std::string to_string() = 0;
 };
@@ -134,11 +137,12 @@ struct SymbolVal : public Value {
 
 /// Vec represents a Vector value
 struct VecVal : public Value {
-  std::vector<Value *> items; // The values in this vector
+  std::vector<std::shared_ptr<Value>> items; // The values in this vector
   /// Construct a VecVal from a vector of values
   ///
   /// @param v The vector of values
-  VecVal(std::vector<Value *> &&v) : Value(VEC_VAL), items(v) {}
+  VecVal(std::vector<std::shared_ptr<Value>> &&v)
+      : Value(VEC_VAL), items(std::move(v)) {}
   /// Produce a string representation of the value
   std::string to_string() {
     std::string res = "#(";
@@ -157,26 +161,26 @@ struct BuiltInFuncVal : public Value {
   /// The name of the function
   std::string name;
   /// The code to run to execute this function
-  std::function<std::variant<Value *, Error>(
-      std::vector<Value *> &)>
+  std::function<std::variant<std::shared_ptr<Value>, Error>(
+      std::vector<std::shared_ptr<Value>> &)>
       func;
   /// Construct a BuiltInFuncVal from a name and a lambda
   ///
   /// @param name The name of the function
   /// @param func The function to execute
-  BuiltInFuncVal(std::string_view name,
-                 std::function<std::variant<Value *, Error>(
-                     std::vector<Value *> &)>
-                     func)
-      : Value(BUILT_IN_FUNC_VAL), name(name), func(func) {}
+  BuiltInFuncVal(
+      std::string_view name,
+      std::function<std::variant<std::shared_ptr<Value>, Error>(
+          std::vector<std::shared_ptr<Value>> &)> func)
+      : Value(BUILT_IN_FUNC_VAL), name(name), func(std::move(func)) {}
   /// Produce a string representation of the value
   std::string to_string() { return "Built-in Function: " + name; }
 };
 
 /// Cons represents a cons cell
 struct ConsVal : public Value {
-  Value *car; // The first value of the pair
-  Value *cdr; // The second value of the pair
+  std::shared_ptr<Value> car; // The first value of the pair
+  std::shared_ptr<Value> cdr; // The second value of the pair
 
   /// Create a Cons list from a list of values
   ///
@@ -184,14 +188,16 @@ struct ConsVal : public Value {
   /// @param start The starting index
   ///
   /// @return A Cons list from a list of values
-  static Value *
-  makeConsList(std::vector<Value *> &items, unsigned start = 0) {
+  static std::shared_ptr<Value>
+  makeConsList(std::vector<std::shared_ptr<Value>> &items,
+               unsigned start = 0) {
     if (items.size() <= start)
-      return new EmptyConsVal();
+      return std::make_shared<EmptyConsVal>();
     if (items.size() == start + 1)
-      return new ConsVal(
-          items[start], static_cast<Value *>(new EmptyConsVal()));
-    return new ConsVal(items[start], makeConsList(items, start + 1));
+      return std::make_shared<ConsVal>(
+          items[start], std::make_shared<EmptyConsVal>());
+    return std::make_shared<ConsVal>(
+        items[start], makeConsList(items, start + 1));
   }
   /// Create a Cons cell from two values
   ///
@@ -199,37 +205,38 @@ struct ConsVal : public Value {
   /// @param cdr The second value of the pair
   ///
   /// @return A Cons cell from two values
-  static Value *makeCons(Value *car,
-                                         Value *cdr) {
-    return new ConsVal(car, cdr);
+  static std::shared_ptr<Value>
+  makeCons(std::shared_ptr<Value> car, std::shared_ptr<Value> cdr) {
+    return std::make_shared<ConsVal>(std::move(car), std::move(cdr));
   }
   /// Produce a string representation of the value
   std::string to_string() {
     return "(" + car->to_string() + " . " + cdr->to_string() + ")";
   }
 
-private:
   /// Construct a ConsVal from two values
   ///
   /// @param car The first value of the pair
   /// @param cdr The second value of the pair
-  ConsVal(Value *car, Value *cdr)
-      : Value(CONS_VAL), car(car), cdr(cdr) {}
+  ConsVal(std::shared_ptr<Value> car, std::shared_ptr<Value> cdr)
+      : Value(CONS_VAL), car(std::move(car)), cdr(std::move(cdr)) {}
 };
 
 /// LambdaVal represents a lambda value, which we get by binding a LambdaDef to
 /// an environment.
 struct LambdaVal : public Value {
-  Env *env;                 // The environment
-  LambdaDefNode *lambdaDef; // The code of the lambda to execute
+  std::shared_ptr<Env> env;                 // The environment
+  std::shared_ptr<LambdaDefNode> lambdaDef; // The code of the lambda to execute
   /// Construct a LambdaVal from an environment and a lambda definition
   ///
   /// @param env The environment
   /// @param lambdaDef The lambda definition
   ///
   /// @return A LambdaVal from an environment and a lambda definition
-  LambdaVal(Env *env, LambdaDefNode *lambdaDef)
-      : Value(LAMBDA_VAL), env(env), lambdaDef(lambdaDef) {}
+  LambdaVal(std::shared_ptr<Env> env,
+            std::shared_ptr<LambdaDefNode> lambdaDef)
+      : Value(LAMBDA_VAL), env(std::move(env)),
+        lambdaDef(std::move(lambdaDef)) {}
   /// Produce a string representation of the value
   std::string to_string() { return "Lambda Function"; };
 };
