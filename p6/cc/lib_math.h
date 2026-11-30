@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <functional>
+#include <memory>
 #include <unordered_map>
 #include <vector>
 
@@ -14,26 +15,26 @@
 ///
 /// @return A function that takes a vector of Values and returns a Value or an
 ///         Error
-std::function<std::variant<Value *, Error>(
-    std::vector<Value *> &)>
+std::function<std::variant<std::shared_ptr<Value>, Error>(
+    std::vector<std::shared_ptr<Value>> &)>
 makeCheckedVarNtoN(std::function<double(double, double)> f) {
-  return [=](std::vector<Value *> &args)
-             -> std::variant<Value *, Error> {
+  return [=](std::vector<std::shared_ptr<Value>> &args)
+             -> std::variant<std::shared_ptr<Value>, Error> {
     auto anyDoubles = checkAnyArgMatches(DBL_VAL, args);
     if (!anyDoubles) {
-      int res = static_cast<IntVal *>(args[0])->val;
+      int res = std::static_pointer_cast<IntVal>(args[0])->val;
       for (size_t i = 1; i < args.size(); ++i)
-        res = (int)f(res, static_cast<IntVal *>(args[i])->val);
-      return new IntVal(res);
+        res = (int)f(res, std::static_pointer_cast<IntVal>(args[i])->val);
+      return std::make_shared<IntVal>(res);
     }
     double res = (args[0]->type == INT_VAL)
-                     ? static_cast<IntVal *>(args[0])->val
-                     : static_cast<DblVal *>(args[0])->val;
+                     ? std::static_pointer_cast<IntVal>(args[0])->val
+                     : std::static_pointer_cast<DblVal>(args[0])->val;
     for (size_t i = 1; i < args.size(); ++i)
       res = f(res, (args[i]->type == INT_VAL)
-                       ? static_cast<IntVal *>(args[i])->val
-                       : static_cast<DblVal *>(args[i])->val);
-    return new DblVal(res);
+                       ? std::static_pointer_cast<IntVal>(args[i])->val
+                       : std::static_pointer_cast<DblVal>(args[i])->val);
+    return std::make_shared<DblVal>(res);
   };
 }
 
@@ -44,21 +45,23 @@ makeCheckedVarNtoN(std::function<double(double, double)> f) {
 ///
 /// @return A function that takes a vector of Values and returns a boolean Value
 ///         or an Error
-std::function<std::variant<Value *, Error>(
-    std::vector<Value *> &)>
+std::function<std::variant<std::shared_ptr<Value>, Error>(
+    std::vector<std::shared_ptr<Value>> &)>
 makeCheckedVarNtoB(std::function<double(double, double)> f) {
-  return [=](std::vector<Value *> &args)
-             -> std::variant<Value *, Error> {
+  return [=](std::vector<std::shared_ptr<Value>> &args)
+             -> std::variant<std::shared_ptr<Value>, Error> {
     auto first = args[0];
     for (size_t i = 1; i < args.size(); ++i) {
       auto next = args[i];
-      if (!f((first->type == INT_VAL) ? static_cast<IntVal *>(first)->val
-                                      : static_cast<DblVal *>(first)->val,
-             (next->type == INT_VAL) ? static_cast<IntVal *>(next)->val
-                                     : static_cast<DblVal *>(next)->val))
-        return static_cast<Value *>(new BoolFalseVal());
+      if (!f((first->type == INT_VAL)
+                 ? std::static_pointer_cast<IntVal>(first)->val
+                 : std::static_pointer_cast<DblVal>(first)->val,
+             (next->type == INT_VAL)
+                 ? std::static_pointer_cast<IntVal>(next)->val
+                 : std::static_pointer_cast<DblVal>(next)->val))
+        return std::static_pointer_cast<Value>(std::make_shared<BoolFalseVal>());
     }
-    return new BoolTrueVal;
+    return std::make_shared<BoolTrueVal>();
   };
 }
 
@@ -66,7 +69,7 @@ makeCheckedVarNtoB(std::function<double(double, double)> f) {
 ///
 /// @param map The map to populate with mathematical functions
 void makeMathFuncs(
-    std::unordered_map<std::string, Value *> &map) {
+    std::unordered_map<std::string, std::shared_ptr<Value>> &map) {
   using namespace std;
   // Basic arithmetic operations: add, subtract, multiply, divide, mod
   auto add = variadic(
@@ -110,31 +113,32 @@ void makeMathFuncs(
   // Unary operators: abs
   auto abs = unary(
       "abs",
-      [=](Value *a) -> Value * {
+      [=](std::shared_ptr<Value> a)
+          -> std::variant<std::shared_ptr<Value>, Error> {
         if (a->type == INT_VAL)
-          return new IntVal(std::abs(static_cast<IntVal *>(a)->val));
-        return new DblVal(std::abs(static_cast<DblVal *>(a)->val));
+          return std::make_shared<IntVal>(std::abs(std::static_pointer_cast<IntVal>(a)->val));
+        return std::make_shared<DblVal>(std::abs(std::static_pointer_cast<DblVal>(a)->val));
       },
       INT_VAL, DBL_VAL, "Run-time Error: Argument is not a number");
   for (auto f : {abs})
     map.insert({f->name, f});
 
-  auto _not = new BuiltInFuncVal(
+  auto _not = std::make_shared<BuiltInFuncVal>(
       "not",
-      [=](vector<Value *> &args)
-          -> variant<Value *, Error> {
+      [=](vector<std::shared_ptr<Value>> &args)
+          -> variant<std::shared_ptr<Value>, Error> {
         auto name = "not";
         if (auto v = ensureArgCountEquals(args, 1, name); v.has_value())
           return v.value();
         return (args[0]->type == FALSE_VAL)
-                   ? static_cast<Value *>(new BoolTrueVal())
-                   : static_cast<Value *>(new BoolFalseVal());
+                   ? static_cast<std::shared_ptr<Value>>(std::make_shared<BoolTrueVal>())
+                   : static_cast<std::shared_ptr<Value>>(std::make_shared<BoolFalseVal>());
       });
 
-  auto display = new BuiltInFuncVal(
+  auto display = std::make_shared<BuiltInFuncVal>(
       "display",
-      [=](vector<Value *> &args)
-          -> variant<Value *, Error> {
+      [=](vector<std::shared_ptr<Value>> &args)
+          -> variant<std::shared_ptr<Value>, Error> {
         auto name = "display";
         if (auto v = ensureArgCountEquals(args, 1, name); v.has_value())
           return v.value();
@@ -144,5 +148,4 @@ void makeMathFuncs(
 
   for (auto f : {_not, display})
     map.insert({f->name, f});
-
 }

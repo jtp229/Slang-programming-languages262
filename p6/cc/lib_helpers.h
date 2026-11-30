@@ -18,7 +18,7 @@
 ///
 /// @return An Error if the type check fails, else None[[nodiscard]]
 static std::optional<Error>
-ensureArgTypeIn(std::vector<Value *> &args, int n,
+ensureArgTypeIn(std::vector<std::shared_ptr<Value>> &args, int n,
                 std::string_view name, std::initializer_list<ValueType> classes,
                 std::string_view errmsg) {
   for (auto t : classes)
@@ -37,7 +37,7 @@ ensureArgTypeIn(std::vector<Value *> &args, int n,
 /// @return An Error if the type check fails, else None
 [[nodiscard]]
 static std::optional<Error>
-ensureAllArgTypesIn(std::vector<Value *> &args,
+ensureAllArgTypesIn(std::vector<std::shared_ptr<Value>> &args,
                     std::string_view name, std::initializer_list<ValueType> T,
                     std::string_view errmsg) {
   for (size_t i = 0; i < args.size(); ++i)
@@ -55,7 +55,7 @@ ensureAllArgTypesIn(std::vector<Value *> &args,
 /// @return An error if the check fails, else None
 [[nodiscard]]
 static std::optional<Error>
-ensureArgCountAtLeast(std::vector<Value *> &args, size_t min,
+ensureArgCountAtLeast(std::vector<std::shared_ptr<Value>> &args, size_t min,
                       std::string_view name) {
   if (args.size() < min)
     return Error(std::string("Function requires at least " +
@@ -72,7 +72,7 @@ ensureArgCountAtLeast(std::vector<Value *> &args, size_t min,
 /// @return An error if the check fails, else None
 [[nodiscard]]
 static std::optional<Error>
-ensureArgCountEquals(std::vector<Value *> &args, size_t num,
+ensureArgCountEquals(std::vector<std::shared_ptr<Value>> &args, size_t num,
                      std::string_view name) {
   if (args.size() != num)
     return Error(std::string("Run-time Error: Wrong number of arguments"));
@@ -87,7 +87,7 @@ ensureArgCountEquals(std::vector<Value *> &args, size_t num,
 /// @return True if at least one argument matches the type, else false
 [[nodiscard]]
 static bool checkAnyArgMatches(ValueType T,
-                               std::vector<Value *> &args) {
+                               std::vector<std::shared_ptr<Value>> &args) {
   for (auto a : args)
     if (a->type == T)
       return true;
@@ -103,15 +103,15 @@ static bool checkAnyArgMatches(ValueType T,
 ///
 /// @return A new BuiltInFuncVal that takes exactly one argument
 [[nodiscard]]
-static BuiltInFuncVal *
+static std::shared_ptr<BuiltInFuncVal>
 unary(std::string name,
-      std::function<std::variant<Value *, Error>(
-          Value *)> op,
+      std::function<std::variant<std::shared_ptr<Value>, Error>(
+          std::shared_ptr<Value>)> op,
       ValueType T, std::string_view errmsg) {
-  return new BuiltInFuncVal(
+  return std::make_shared<BuiltInFuncVal>(
       name,
-      [=](std::vector<Value *> &args)
-          -> std::variant<Value *, Error> {
+      [=](std::vector<std::shared_ptr<Value>> &args)
+          -> std::variant<std::shared_ptr<Value>, Error> {
         if (auto v = ensureArgCountEquals(args, 1, name); v.has_value())
           return v.value();
         if (auto v = ensureAllArgTypesIn(args, name, {T}, errmsg);
@@ -131,15 +131,15 @@ unary(std::string name,
 ///
 /// @return A new BuiltInFuncVal that takes exactly one argument
 [[nodiscard]]
-static BuiltInFuncVal *
+static std::shared_ptr<BuiltInFuncVal>
 unary(std::string name,
-      std::function<std::variant<Value *, Error>(
-          Value *)> op,
+      std::function<std::variant<std::shared_ptr<Value>, Error>(
+          std::shared_ptr<Value>)> op,
       ValueType T1, ValueType T2, std::string_view errmsg) {
-  return new BuiltInFuncVal(
+  return std::make_shared<BuiltInFuncVal>(
       name,
-      [=](std::vector<Value *> &args)
-          -> std::variant<Value *, Error> {
+      [=](std::vector<std::shared_ptr<Value>> &args)
+          -> std::variant<std::shared_ptr<Value>, Error> {
         if (auto v = ensureArgCountEquals(args, 1, name); v.has_value())
           return v.value();
         if (auto v = ensureAllArgTypesIn(args, name, {T1, T2}, errmsg);
@@ -156,14 +156,14 @@ unary(std::string name,
 ///
 /// @return A new BuiltInFuncVal that takes two arguments
 [[nodiscard]]
-static BuiltInFuncVal *
+static std::shared_ptr<BuiltInFuncVal>
 uncheckedBinary(std::string name,
-                std::function<std::variant<Value *, Error>(
-                    Value *, Value *)> op) {
-  return new BuiltInFuncVal(
+                std::function<std::variant<std::shared_ptr<Value>, Error>(
+                    std::shared_ptr<Value>, std::shared_ptr<Value>)> op) {
+  return std::make_shared<BuiltInFuncVal>(
       name,
-      [=](std::vector<Value *> &args)
-          -> std::variant<Value *, Error> {
+      [=](std::vector<std::shared_ptr<Value>> &args)
+          -> std::variant<std::shared_ptr<Value>, Error> {
         if (auto v = ensureArgCountEquals(args, 2, name); v.has_value())
           return v.value();
         return op(args[0], args[1]);
@@ -180,15 +180,15 @@ uncheckedBinary(std::string name,
 ///
 /// @return A new BuiltInFuncVal that takes variable arguments
 [[nodiscard]]
-static BuiltInFuncVal *
+static std::shared_ptr<BuiltInFuncVal>
 variadic(std::string name,
-         std::function<std::variant<Value *, Error>(
-             std::vector<Value *> &)> op,
+         std::function<std::variant<std::shared_ptr<Value>, Error>(
+             std::vector<std::shared_ptr<Value>> &)> op,
          ValueType C1, ValueType C2, std::string_view errmsg) {
-  return new BuiltInFuncVal(
+  return std::make_shared<BuiltInFuncVal>(
       name,
-      [=](std::vector<Value *> &args)
-          -> std::variant<Value *, Error> {
+      [=](std::vector<std::shared_ptr<Value>> &args)
+          -> std::variant<std::shared_ptr<Value>, Error> {
         if (auto v = ensureArgCountAtLeast(args, 1, name); v.has_value())
           return v.value();
         if (auto v = ensureAllArgTypesIn(args, name, {C1, C2}, errmsg);

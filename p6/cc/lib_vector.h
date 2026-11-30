@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memory>
 #include <unordered_map>
 
 #include "lib_helpers.h"
@@ -8,12 +9,12 @@
 ///
 /// @param map The map to populate with vector functions
 void makeVectorFuncs(
-    std::unordered_map<std::string, Value *> &map) {
+    std::unordered_map<std::string, std::shared_ptr<Value>> &map) {
   using namespace std;
-  auto len = new BuiltInFuncVal(
+  auto len = std::make_shared<BuiltInFuncVal>(
       "vector-length",
-      [=](vector<Value *> &args)
-          -> variant<Value *, Error> {
+      [=](vector<std::shared_ptr<Value>> &args)
+          -> variant<std::shared_ptr<Value>, Error> {
         auto name = "vector-length";
         if (auto v = ensureArgCountEquals(args, 1, name); v.has_value())
           return v.value();
@@ -22,14 +23,14 @@ void makeVectorFuncs(
                                 "Run-time Error: Argument is not a vector");
             v.has_value())
           return v.value();
-        return static_cast<Value *>(
-            new IntVal(static_cast<VecVal *>(args[0])->items.size()));
+        return std::make_shared<IntVal>(
+            std::static_pointer_cast<VecVal>(args[0])->items.size());
       });
 
-  auto get = new BuiltInFuncVal(
+  auto get = std::make_shared<BuiltInFuncVal>(
       "vector-get",
-      [=](vector<Value *> &args)
-          -> variant<Value *, Error> {
+      [=](vector<std::shared_ptr<Value>> &args)
+          -> variant<std::shared_ptr<Value>, Error> {
         auto name = "vector-get";
         if (auto v = ensureArgCountEquals(args, 2, name); v.has_value())
           return v.value();
@@ -43,17 +44,17 @@ void makeVectorFuncs(
                                 "Run-time Error: Argument is not an integer");
             v.has_value())
           return v.value();
-        auto vec = static_cast<VecVal *>(args[0]);
-        auto idx = static_cast<IntVal *>(args[1])->val;
+        auto vec = std::static_pointer_cast<VecVal>(args[0]);
+        auto idx = std::static_pointer_cast<IntVal>(args[1])->val;
         if (idx < 0 || idx >= (int)vec->items.size())
           return Error("Vector index out of bounds");
         return vec->items[idx];
       });
 
-  auto set = new BuiltInFuncVal(
+  auto set = std::make_shared<BuiltInFuncVal>(
       "vector-set!",
-      [=](vector<Value *> &args)
-          -> variant<Value *, Error> {
+      [=](vector<std::shared_ptr<Value>> &args)
+          -> variant<std::shared_ptr<Value>, Error> {
         auto name = "vector-set!";
         if (auto v = ensureArgCountEquals(args, 3, name); v.has_value())
           return v.value();
@@ -67,8 +68,8 @@ void makeVectorFuncs(
                                 "Run-time Error: Argument is not an integer");
             v.has_value())
           return v.value();
-        auto vec = static_cast<VecVal *>(args[0]);
-        auto idx = static_cast<IntVal *>(args[1])->val;
+        auto vec = std::static_pointer_cast<VecVal>(args[0]);
+        auto idx = std::static_pointer_cast<IntVal>(args[1])->val;
         if (idx < 0 || idx >= (int)vec->items.size())
           return Error("Vector index out of bounds");
         vec->items[idx] = args[2];
@@ -76,22 +77,23 @@ void makeVectorFuncs(
       });
 
   auto makeVec =
-      new BuiltInFuncVal("vector",
-                         [=](vector<Value *> &args)
-                             -> variant<Value *, Error> {
-                           return static_cast<Value *>(new VecVal(move(args)));
-                         });
+      std::make_shared<BuiltInFuncVal>(
+          "vector",
+          [=](vector<std::shared_ptr<Value>> &args)
+              -> variant<std::shared_ptr<Value>, Error> {
+            return std::make_shared<VecVal>(std::move(args));
+          });
 
-  auto isVec = new BuiltInFuncVal(
+  auto isVec = std::make_shared<BuiltInFuncVal>(
       "vector?",
-      [=](vector<Value *> &args)
-          -> variant<Value *, Error> {
+      [=](vector<std::shared_ptr<Value>> &args)
+          -> variant<std::shared_ptr<Value>, Error> {
         auto name = "vector?";
         if (auto v = ensureArgCountEquals(args, 1, name); v.has_value())
           return v.value();
         return (args[0]->type == VEC_VAL)
-                   ? static_cast<Value *>(new BoolTrueVal())
-                   : static_cast<Value *>(new BoolFalseVal());
+                   ? static_cast<std::shared_ptr<Value>>(std::make_shared<BoolTrueVal>())
+                   : static_cast<std::shared_ptr<Value>>(std::make_shared<BoolFalseVal>());
       });
 
   for (auto f : {len, get, set, makeVec, isVec})

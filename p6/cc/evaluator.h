@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -13,64 +14,64 @@
 ///
 /// @return A variant containing either the successfully evaluated Value or an
 ///         Error
-std::variant<Value *, Error>
-evaluate(AstNode *expr, Env *env) {
+std::variant<std::shared_ptr<Value>, Error>
+evaluate(std::shared_ptr<AstNode> expr, std::shared_ptr<Env> env) {
   using namespace std;
 
   if (expr->type == IDENTIFIER_NODE) {
-    auto n = static_cast<IdentifierNode *>(expr);
+    auto n = std::static_pointer_cast<IdentifierNode>(expr);
     return env->get(n->id);
   } else if (expr->type == DEFINE_VAR_NODE) {
-    auto n = static_cast<DefineVarNode *>(expr);
+    auto n = std::static_pointer_cast<DefineVarNode>(expr);
     auto val = evaluate(n->expr, env);
     if (holds_alternative<Error>(val))
       return val;
-    env->put(n->id->id, get<Value *>(val));
+    env->put(n->id->id, get<std::shared_ptr<Value>>(val));
     return val;
   } else if (expr->type == SET_NODE) {
-    auto n = static_cast<SetNode *>(expr);
+    auto n = std::static_pointer_cast<SetNode>(expr);
     auto val = evaluate(n->expr, env);
     if (holds_alternative<Error>(val))
       return val;
-    if (!env->update(n->id->id, get<Value *>(val)))
+    if (!env->update(n->id->id, get<std::shared_ptr<Value>>(val)))
       return Error("Cannot set unbound variable");
     return val;
   } else if (expr->type == BOOL_FALSE_NODE) {
-    return new BoolFalseVal();
+    return std::make_shared<BoolFalseVal>();
   } else if (expr->type == BOOL_TRUE_NODE) {
-    return new BoolTrueVal();
+    return std::make_shared<BoolTrueVal>();
   } else if (expr->type == INT_NODE) {
-    return new IntVal(static_cast<IntNode *>(expr)->val);
+    return std::make_shared<IntVal>(std::static_pointer_cast<IntNode>(expr)->val);
   } else if (expr->type == DBL_NODE) {
-    return new DblVal(static_cast<DblNode *>(expr)->val);
+    return std::make_shared<DblVal>(std::static_pointer_cast<DblNode>(expr)->val);
   } else if (expr->type == IF_NODE) {
-    auto n = static_cast<IfNode *>(expr);
+    auto n = std::static_pointer_cast<IfNode>(expr);
     auto arm = evaluate(n->cond, env);
     if (holds_alternative<Error>(arm))
       return arm;
-    if (get<Value *>(arm)->type == FALSE_VAL)
+    if (get<std::shared_ptr<Value>>(arm)->type == FALSE_VAL)
       return evaluate(n->if_false, env);
     return evaluate(n->if_true, env);
   } else if (expr->type == AND_NODE) {
-    auto n = static_cast<AndNode *>(expr);
+    auto n = std::static_pointer_cast<AndNode>(expr);
     for (size_t i = 0; i + 1 < n->exprs.size(); ++i) {
       auto res = evaluate(n->exprs[i], env);
       if (holds_alternative<Error>(res) ||
-          get<Value *>(res)->type == FALSE_VAL)
+          get<std::shared_ptr<Value>>(res)->type == FALSE_VAL)
         return res;
     }
     return evaluate(n->exprs.back(), env);
   } else if (expr->type == OR_NODE) {
-    auto n = static_cast<OrNode *>(expr);
+    auto n = std::static_pointer_cast<OrNode>(expr);
     for (size_t i = 0; i + 1 < n->exprs.size(); ++i) {
       auto res = evaluate(n->exprs[i], env);
       if (holds_alternative<Error>(res) ||
-          get<Value *>(res)->type != FALSE_VAL)
+          get<std::shared_ptr<Value>>(res)->type != FALSE_VAL)
         return res;
     }
     return evaluate(n->exprs.back(), env);
   } else if (expr->type == BEGIN_NODE) {
-    auto n = static_cast<BeginNode *>(expr);
+    auto n = std::static_pointer_cast<BeginNode>(expr);
     for (size_t i = 0; i + 1 < n->exprs.size(); ++i) {
       auto res = evaluate(n->exprs[i], env);
       if (holds_alternative<Error>(res))
@@ -78,56 +79,56 @@ evaluate(AstNode *expr, Env *env) {
     }
     return evaluate(n->exprs.back(), env);
   } else if (expr->type == CHAR_NODE) {
-    return new CharVal(static_cast<CharNode *>(expr)->val);
+    return std::make_shared<CharVal>(std::static_pointer_cast<CharNode>(expr)->val);
   } else if (expr->type == CONS_NODE) {
-    auto n = static_cast<ConsNode *>(expr);
+    auto n = std::static_pointer_cast<ConsNode>(expr);
     auto car = evaluate(n->car, env);
     if (holds_alternative<Error>(car))
       return car;
     auto cdr = evaluate(n->cdr, env);
     if (holds_alternative<Error>(cdr))
       return cdr;
-    return static_cast<Value *>(ConsVal::makeCons(get<Value *>(car),
-                                               get<Value *>(cdr)));
+    return ConsVal::makeCons(get<std::shared_ptr<Value>>(car),
+                             get<std::shared_ptr<Value>>(cdr));
   } else if (expr->type == EMPTY_CONS_NODE) {
-    return new EmptyConsVal();
+    return std::make_shared<EmptyConsVal>();
   } else if (expr->type == STR_NODE) {
-    return new StrVal(static_cast<StrNode *>(expr)->val);
+    return std::make_shared<StrVal>(std::static_pointer_cast<StrNode>(expr)->val);
   } else if (expr->type == SYMBOL_NODE) {
-    return new SymbolVal(static_cast<SymbolNode *>(expr)->name);
+    return std::make_shared<SymbolVal>(std::static_pointer_cast<SymbolNode>(expr)->name);
   } else if (expr->type == VEC_NODE) {
-    auto n = static_cast<VecNode *>(expr);
-    vector<Value *> items;
+    auto n = std::static_pointer_cast<VecNode>(expr);
+    vector<std::shared_ptr<Value>> items;
     for (auto &i : n->items) {
       auto item = evaluate(i, env);
       if (holds_alternative<Error>(item))
         return item;
-      items.push_back(get<Value *>(item));
+      items.push_back(get<std::shared_ptr<Value>>(item));
     }
-    return new VecVal(move(items));
+    return std::make_shared<VecVal>(std::move(items));
   } else if (expr->type == CALL_NODE) {
-    auto n = static_cast<CallNode *>(expr);
+    auto n = std::static_pointer_cast<CallNode>(expr);
 
     auto ff = evaluate(n->exprs[0], env);
     if (holds_alternative<Error>(ff))
       return ff;
-    auto func = get<Value *>(ff);
+    auto func = get<std::shared_ptr<Value>>(ff);
     if (func->type != BUILT_IN_FUNC_VAL && func->type != LAMBDA_VAL)
       return Error("Operator is not a procedure");
 
-    vector<Value *> args;
+    vector<std::shared_ptr<Value>> args;
     for (unsigned i = 1; i < n->exprs.size(); ++i) {
       auto v = evaluate(n->exprs[i], env);
       if (holds_alternative<Error>(v))
         return v;
-      args.push_back(get<Value *>(v));
+      args.push_back(get<std::shared_ptr<Value>>(v));
     }
 
     if (func->type == BUILT_IN_FUNC_VAL)
-      return static_cast<BuiltInFuncVal *>(func)->func(args);
+      return std::static_pointer_cast<BuiltInFuncVal>(func)->func(args);
 
     // Lambdas require us to put the args into the lambda scope
-    auto lambda = static_cast<LambdaVal *>(func);
+    auto lambda = std::static_pointer_cast<LambdaVal>(func);
     if (args.size() != lambda->lambdaDef->formals.size())
       return Error("Wrong number of arguments to lambda: expect " +
                    to_string(lambda->lambdaDef->formals.size()));
@@ -144,13 +145,13 @@ evaluate(AstNode *expr, Env *env) {
     }
     return evaluate(lambda->lambdaDef->body.back(), inner_env);
   } else if (expr->type == COND_NODE) {
-    auto n = static_cast<CondNode *>(expr);
+    auto n = std::static_pointer_cast<CondNode>(expr);
     for (auto cond : n->conditions) {
       auto res = evaluate(cond.test, env);
       if (holds_alternative<Error>(res))
         return res;
 
-      if (get<Value *>(res)->type != FALSE_VAL) {
+      if (get<std::shared_ptr<Value>>(res)->type != FALSE_VAL) {
         for (size_t i = 0; i + 1 < cond.exprs.size(); ++i) {
           auto r = evaluate(cond.exprs[i], env);
           if (holds_alternative<Error>(r))
@@ -161,30 +162,30 @@ evaluate(AstNode *expr, Env *env) {
     }
     return Error("All cond arms evaluated false");
   } else if (expr->type == DEFINE_FUNC_NODE) {
-    auto n = static_cast<DefineFuncNode *>(expr);
-    std::vector<IdentifierNode *> args(n->ids.begin() + 1,
-                                                      n->ids.end());
+    auto n = std::static_pointer_cast<DefineFuncNode>(expr);
+    std::vector<std::shared_ptr<IdentifierNode>> args(n->ids.begin() + 1,
+                                                       n->ids.end());
     auto name = n->ids[0];
     auto body = n->body;
-    LambdaDefNode *def(new LambdaDefNode(move(args), move(body)));
-    Value *func(new LambdaVal(env, def));
+    auto def = std::make_shared<LambdaDefNode>(std::move(args), std::move(body));
+    auto func = std::make_shared<LambdaVal>(env, def);
     env->put(name->id, func);
     return func;
   } else if (expr->type == LAMBDA_DEF_NODE) {
-    auto n = static_cast<LambdaDefNode *>(expr);
-    return new LambdaVal(Env::makeInner(env), n);
+    auto n = std::static_pointer_cast<LambdaDefNode>(expr);
+    return std::make_shared<LambdaVal>(Env::makeInner(env), n);
   } else if (expr->type == QUOTE_NODE) {
-    return evaluate(static_cast<QuoteNode *>(expr)->datum, env);
+    return evaluate(std::static_pointer_cast<QuoteNode>(expr)->datum, env);
   } else if (expr->type == TICK_NODE) {
-    return evaluate(static_cast<TickNode *>(expr)->datum, env);
+    return evaluate(std::static_pointer_cast<TickNode>(expr)->datum, env);
   } else if (expr->type == LET_NODE) {
-    auto n = static_cast<LetNode *>(expr);
+    auto n = std::static_pointer_cast<LetNode>(expr);
     auto inner = Env::makeInner(env);
     for (auto &b : n->vars) {
       auto d = evaluate(b.val, env);
       if (holds_alternative<Error>(d))
         return d;
-      inner->put(b.id->id, get<Value *>(d));
+      inner->put(b.id->id, get<std::shared_ptr<Value>>(d));
     }
     for (size_t i = 0; i + 1 < n->body.size(); ++i) {
       auto res = evaluate(n->body[i], inner);
