@@ -8,29 +8,33 @@
 #include "gc.h"
 #include "values.h"
 
-// TODO: Implement the garbage collector.  Every function below is a stub.
-//
-// You will need some state, such as a list of all GC-managed objects, the
-// shadow stack, the registered roots, and whatever your policy for deciding
-// when to collect requires.  You will also need functions for marking each
-// kind of object, and for sweeping.
-//
-// Remember that some objects own memory that is not managed by the GC (for
-// example, a string's characters).  When the sweep reclaims such an object, it
-// must free that memory too.
+// GC-managed objects form an intrusive list.  Each allocation has a header
+// immediately before the returned object payload.
+static struct GcHeader *gc_all_objects = NULL;
+
+// The shadow stack contains frames living on interpreter call stacks.
+static struct GcRootFrame *gc_root_stack = NULL;
+
+// TODO: Implement marking, sweeping, registered roots, suspension, and the
+// collection policy.  Allocation and shadow-stack support are implemented above.
 
 /// Push a frame onto the shadow stack
 ///
 /// @param frame The GC root frame to push onto the shadow stack
 void gc_push_roots(struct GcRootFrame *frame) {
-  // TODO
+  frame->prev = gc_root_stack;
+  gc_root_stack = frame;
 }
 
 /// Pop the most recently pushed frame from the shadow stack
 ///
 /// @param frame The GC root frame to pop from the shadow stack
 void gc_pop_roots(struct GcRootFrame *frame) {
-  // TODO
+  // The frame must be the current top of the stack.
+  if (gc_root_stack != frame)
+    abort();
+  gc_root_stack = frame->prev;
+  frame->prev = NULL;
 }
 
 /// Allocate a GC-managed block of `size` bytes for an object of the given
@@ -42,8 +46,16 @@ void gc_pop_roots(struct GcRootFrame *frame) {
 ///
 /// @return a pointer to the payload of the allocated, gc-managed object
 void *gc_alloc(GcObjKind kind, size_t size) {
-  // TODO: This version just allocates the object, and never frees it.
-  return calloc(1, size);
+  struct GcHeader *header = calloc(1, sizeof(struct GcHeader) + size);
+  if (!header)
+    abort();
+
+  header->next = gc_all_objects;
+  header->kind = kind;
+  header->marked = false;
+  gc_all_objects = header;
+
+  return (void *)(header + 1);
 }
 
 /// Register the global environment as a root
