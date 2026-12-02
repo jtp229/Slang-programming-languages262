@@ -16,61 +16,83 @@ char *EVAL_ERROR_MSG = NULL;
 ///
 /// @return The resulting Value
 struct Value *ast_to_value(struct AstNode *node) {
+  struct Value *res = NULL;
+  struct Value **vals[] = {&res};
+  struct GcRootFrame frame = {
+      .vals = vals,
+      .num_vals = 1,
+      .varrs = NULL,
+      .num_varrs = 0,
+      .nodes = NULL,
+      .num_nodes = 0,
+      .envs = NULL,
+      .num_envs = 0,
+      .prev = NULL,
+  };
+  gc_push_roots(&frame);
+
   switch (node->type) {
   case BOOL_TRUE_DATUM: {
-    return alloc_value(TRUE_VAL);
+    res = alloc_value(TRUE_VAL);
+    break;
   }
   case BOOL_FALSE_DATUM: {
-    return alloc_value(FALSE_VAL);
+    res = alloc_value(FALSE_VAL);
+    break;
   }
   case INT_DATUM: {
-    struct Value *res = alloc_value(INT_VAL);
+    res = alloc_value(INT_VAL);
     res->data.int_val = node->data.int_node;
-    return res;
+    break;
   }
   case DBL_DATUM: {
-    struct Value *res = alloc_value(DBL_VAL);
+    res = alloc_value(DBL_VAL);
     res->data.dbl_val = node->data.dbl_node;
-    return res;
+    break;
   }
   case CHAR_DATUM: {
-    struct Value *res = alloc_value(CHAR_VAL);
+    res = alloc_value(CHAR_VAL);
     res->data.char_val = node->data.char_node;
-    return res;
+    break;
   }
   case STR_DATUM: {
-    struct Value *res = alloc_value(STR_VAL);
+    res = alloc_value(STR_VAL);
     res->data.str_val = strdup(node->data.str_node);
-    return res;
+    break;
   }
   case SYMBOL_DATUM: {
-    struct Value *res = alloc_value(SYMBOL_VAL);
+    res = alloc_value(SYMBOL_VAL);
     res->data.symbol_name = strdup(node->data.symbol_node);
-    return res;
+    break;
   }
   case EMPTY_CONS_DATUM: {
-    return alloc_value(EMPTY_VAL);
+    res = alloc_value(EMPTY_VAL);
+    break;
   }
   case CONS_DATUM: {
-    struct Value *res = alloc_value(CONS_VAL);
+    res = alloc_value(CONS_VAL);
     res->data.cons.car = ast_to_value(node->data.cons_node.car);
     res->data.cons.cdr = ast_to_value(node->data.cons_node.cdr);
-    return res;
+    break;
   }
   case VEC_DATUM: {
-    struct Value *res = alloc_value(VEC_VAL);
+    res = alloc_value(VEC_VAL);
     res->data.vec.count = node->data.vec_node.count;
     res->data.vec.items = calloc(res->data.vec.count, sizeof(struct Value *));
     for (int i = 0; i < res->data.vec.count; ++i) {
       res->data.vec.items[i] = ast_to_value(node->data.vec_node.elements[i]);
     }
-    return res;
+    break;
   }
   default: {
     EVAL_ERROR_MSG = strdup("Cannot convert this AST type to value");
-    return NULL;
+    res = NULL;
+    break;
   }
   }
+
+  gc_pop_roots(&frame);
+  return res;
 }
 
 /// Evaluate an AST node in the given environment, returning the resulting
@@ -82,8 +104,22 @@ struct Value *ast_to_value(struct AstNode *node) {
 /// @return The result of evaluation, or NULL if an error occurred (check
 ///         EVAL_ERROR_MSG)
 struct Value *evaluate(struct AstNode *expr, struct Env *env) {
-  // The result of evaluating `expr`
   struct Value *result = NULL;
+  struct Value **vals[] = {&result};
+  struct AstNode **nodes[] = {&expr};
+  struct Env **envs[] = {&env};
+  struct GcRootFrame frame = {
+      .vals = vals,
+      .num_vals = 1,
+      .varrs = NULL,
+      .num_varrs = 0,
+      .nodes = nodes,
+      .num_nodes = 1,
+      .envs = envs,
+      .num_envs = 1,
+      .prev = NULL,
+  };
+  gc_push_roots(&frame);
 
   switch (expr->type) {
   case IDENTIFIER_NODE: {
@@ -123,13 +159,30 @@ struct Value *evaluate(struct AstNode *expr, struct Env *env) {
     break;
   }
   case IF_NODE: {
-    struct Value *cond = evaluate(expr->data.if_node.cond, env);
-    if (cond == NULL)
+    struct Value *cond = NULL;
+    struct Value **vals[] = {&cond};
+    struct GcRootFrame if_frame = {
+        .vals = vals,
+        .num_vals = 1,
+        .varrs = NULL,
+        .num_varrs = 0,
+        .nodes = NULL,
+        .num_nodes = 0,
+        .envs = NULL,
+        .num_envs = 0,
+        .prev = NULL,
+    };
+    gc_push_roots(&if_frame);
+    cond = evaluate(expr->data.if_node.cond, env);
+    if (cond == NULL) {
+      gc_pop_roots(&if_frame);
       break;
+    }
     if (cond->type != FALSE_VAL)
       result = evaluate(expr->data.if_node.if_true, env);
     else
       result = evaluate(expr->data.if_node.if_false, env);
+    gc_pop_roots(&if_frame);
     break;
   }
   case AND_NODE: {
@@ -185,9 +238,27 @@ struct Value *evaluate(struct AstNode *expr, struct Env *env) {
       break;
     }
 
-    // Evaluate operands
+    // Evaluate operands in a frame that protects the callee and argument array.
     int arg_count = exprs->count - 1;
-    struct Value **args = calloc(exprs->count, sizeof(struct Value *));
+    struct Value **args = calloc(arg_count, sizeof(struct Value *));
+    struct AstNode *def = NULL;
+    struct Env *inner = NULL;
+    struct Value **vals[] = {&func, &result};
+    struct AstNode **nodes[] = {&def};
+    struct Env **envs[] = {&env, &inner};
+    struct GcRootFrame call_frame = {
+        .vals = vals,
+        .num_vals = 2,
+        .varrs = args,
+        .num_varrs = arg_count,
+        .nodes = nodes,
+        .num_nodes = 1,
+        .envs = envs,
+        .num_envs = 2,
+        .prev = NULL,
+    };
+    gc_push_roots(&call_frame);
+
     bool ok = true;
     for (int i = 0; i < arg_count; ++i) {
       args[i] = evaluate(exprs->elements[i + 1], env);
@@ -203,12 +274,12 @@ struct Value *evaluate(struct AstNode *expr, struct Env *env) {
     } else if (ok) {
       // Bind arguments in a new environment and then recurse to interpret a
       // lambda body
-      struct AstNode *def = func->data.lambda.lambda_def;
+      def = func->data.lambda.lambda_def;
       struct AstNodeVec *formals = &def->data.lambda_def_node.formals;
       if (arg_count != formals->count) {
         EVAL_ERROR_MSG = strdup("Wrong number of arguments to lambda");
       } else {
-        struct Env *inner = make_env(func->data.lambda.env);
+        inner = make_env(func->data.lambda.env);
         for (int i = 0; i < arg_count; ++i) {
           const char *pname = formals->elements[i]->data.identifier_node;
           env_put(inner, pname, args[i]);
@@ -224,6 +295,7 @@ struct Value *evaluate(struct AstNode *expr, struct Env *env) {
         }
       }
     }
+    gc_pop_roots(&call_frame);
     free(args);
     break;
   }
@@ -236,7 +308,25 @@ struct Value *evaluate(struct AstNode *expr, struct Env *env) {
     const char *name_str = ids->elements[0]->data.identifier_node;
 
     // We need to make a LAMBDA_DEF_NODE!
-    struct AstNode *lambda_node = alloc_astnode(LAMBDA_DEF_NODE);
+    struct AstNode *lambda_node = NULL;
+    struct Env *captured = NULL;
+    struct Value **func_vals[] = {&result};
+    struct AstNode **func_nodes[] = {&lambda_node};
+    struct Env **func_envs[] = {&captured};
+    struct GcRootFrame func_frame = {
+        .vals = func_vals,
+        .num_vals = 1,
+        .varrs = NULL,
+        .num_varrs = 0,
+        .nodes = func_nodes,
+        .num_nodes = 1,
+        .envs = func_envs,
+        .num_envs = 1,
+        .prev = NULL,
+    };
+    gc_push_roots(&func_frame);
+
+    lambda_node = alloc_astnode(LAMBDA_DEF_NODE);
     int formal_count = ids->count - 1;
     // Copy the Ids (but not the name) to the lambda's formals
     lambda_node->data.lambda_def_node.formals.count = formal_count;
@@ -260,17 +350,33 @@ struct Value *evaluate(struct AstNode *expr, struct Env *env) {
 
     // Now make the lambda value and put it in the environment
     result = alloc_value(LAMBDA_VAL);
-    result->data.lambda.env = make_env(env);
+    captured = make_env(env);
+    result->data.lambda.env = captured;
     result->data.lambda.lambda_def = lambda_node;
     env_put(env, name_str, result);
+    gc_pop_roots(&func_frame);
     break;
   }
   case COND_NODE: {
     struct AstNodeVec *conditions = &expr->data.cond_node;
     bool matched = false;
+    struct Value *test_val = NULL;
+    struct Value **vals[] = {&test_val};
+    struct GcRootFrame cond_frame = {
+        .vals = vals,
+        .num_vals = 1,
+        .varrs = NULL,
+        .num_varrs = 0,
+        .nodes = NULL,
+        .num_nodes = 0,
+        .envs = NULL,
+        .num_envs = 0,
+        .prev = NULL,
+    };
+    gc_push_roots(&cond_frame);
     for (int i = 0; i < conditions->count && !matched; ++i) {
       struct AstNode *cond_obj = conditions->elements[i];
-      struct Value *test_val = evaluate(cond_obj->data.condition_obj.test, env);
+      test_val = evaluate(cond_obj->data.condition_obj.test, env);
       if (test_val == NULL)
         break;
       if (test_val->type != FALSE_VAL) {
@@ -285,16 +391,33 @@ struct Value *evaluate(struct AstNode *expr, struct Env *env) {
         }
       }
     }
+    gc_pop_roots(&cond_frame);
     if (!matched && EVAL_ERROR_MSG == NULL)
       EVAL_ERROR_MSG = strdup("All cond arms evaluated false");
     break;
   }
   case LET_NODE: {
-    struct Env *inner = make_env(env);
+    struct Env *inner = NULL;
+    struct Value *v = NULL;
+    struct Value **vals[] = {&v};
+    struct Env **envs[] = {&inner};
+    struct GcRootFrame let_frame = {
+        .vals = vals,
+        .num_vals = 1,
+        .varrs = NULL,
+        .num_varrs = 0,
+        .nodes = NULL,
+        .num_nodes = 0,
+        .envs = envs,
+        .num_envs = 1,
+        .prev = NULL,
+    };
+    gc_push_roots(&let_frame);
+    inner = make_env(env);
     bool ok = true;
     for (int i = 0; i < expr->data.let_node.vars.count; ++i) {
       struct AstNode *let_def = expr->data.let_node.vars.elements[i];
-      struct Value *v = evaluate(let_def->data.let_def_obj.val, env);
+      v = evaluate(let_def->data.let_def_obj.val, env);
       if (v == NULL) {
         ok = false;
         break;
@@ -309,6 +432,7 @@ struct Value *evaluate(struct AstNode *expr, struct Env *env) {
       if (result == NULL)
         break;
     }
+    gc_pop_roots(&let_frame);
     break;
   }
   case LAMBDA_DEF_NODE: {
@@ -327,6 +451,7 @@ struct Value *evaluate(struct AstNode *expr, struct Env *env) {
     EVAL_ERROR_MSG = strdup("Unknown AST node type");
     break;
   }
+  gc_pop_roots(&frame);
   return result;
 }
 

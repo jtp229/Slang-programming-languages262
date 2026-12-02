@@ -5,6 +5,7 @@
 
 #include "env.h"
 #include "evaluator.h"
+#include "gc.h"
 #include "values.h"
 #include "xml.h"
 
@@ -95,17 +96,40 @@ int main(int argc, char **argv) {
     return 1;
   }
 
+  // Building the global environment and AST requires collection to remain
+  // suspended until both are registered as roots.
+  gc_suspend();
+
   // Make the global environment
   struct Env *global_env = make_default_env();
 
   // Load the AST
   struct AstNodeVec forest = xml_to_ast(code);
   free(code);
+  gc_resume();
+  gc_register_env(global_env);
+  gc_register_forest(&forest);
 
   // Evaluate each top-level expression in order, and print its value (or
   // error)
   for (int i = 0; i < forest.count; ++i) {
-    struct Value *res = evaluate(forest.elements[i], global_env);
+    struct Value *res = NULL;
+    struct Value **vals[] = {&res};
+    struct Env **envs[] = {&global_env};
+    struct GcRootFrame frame = {
+        .vals = vals,
+        .num_vals = 1,
+        .varrs = NULL,
+        .num_varrs = 0,
+        .nodes = NULL,
+        .num_nodes = 0,
+        .envs = envs,
+        .num_envs = 1,
+        .prev = NULL,
+    };
+    gc_push_roots(&frame);
+
+    res = evaluate(forest.elements[i], global_env);
     if (EVAL_ERROR_MSG) {
       printf("%s\n", EVAL_ERROR_MSG);
       free(EVAL_ERROR_MSG);
@@ -116,6 +140,11 @@ int main(int argc, char **argv) {
       fflush(stdout);
       free(s);
     }
+    gc_pop_roots(&frame);
   }
+
+  gc_unregister_forest(&forest);
+  gc_unregister_env(global_env);
+  gc_collect();
   free(forest.elements);
 }
